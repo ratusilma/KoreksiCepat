@@ -82,8 +82,8 @@ function handlePeriksaAi(body) {
   var geminiPayload = { contents: [{ parts: parts }], generationConfig: { temperature: 0, responseMimeType: 'application/json' } };
   var sysInstruction = String(body.systemInstruction || '').trim();
   if (sysInstruction) geminiPayload.systemInstruction = { parts: [{ text: sysInstruction }] };
-  var endpoint = 'https://generativelanguage.googleapis.com/v1beta/models/' + encodeURIComponent(model) + ':generateContent?key=' + encodeURIComponent(apiKey);
-  var resp = UrlFetchApp.fetch(endpoint, { method: 'post', contentType: 'application/json', muteHttpExceptions: true, payload: JSON.stringify(geminiPayload) });
+  var endpoint = 'https://generativelanguage.googleapis.com/v1beta/models/' + encodeURIComponent(model) + ':generateContent';
+  var resp = UrlFetchApp.fetch(endpoint, { method: 'post', contentType: 'application/json', headers: { 'x-goog-api-key': apiKey }, muteHttpExceptions: true, payload: JSON.stringify(geminiPayload) });
   var statusCode = resp.getResponseCode();
   var respJson = safeParseJson(resp.getContentText() || '', null);
   if (statusCode < 200 || statusCode >= 300) {
@@ -184,7 +184,8 @@ function doPost(e) {
     }
     return jsonResponse({ status: 'error', message: 'Action tidak dikenali: ' + action });
   } catch (err) {
-    return jsonResponse({ status: 'error', message: err.message || String(err) });
+    var msg = String((err && err.message) ? err.message : err).replace(/([?&]key=)[^&\\s]+/gi, '$1[REDACTED]');
+    return jsonResponse({ status: 'error', message: msg });
   }
 }`;
 
