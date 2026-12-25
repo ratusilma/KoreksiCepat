@@ -34,11 +34,11 @@
         <button
           type="button"
           id="statusPillBtn"
-          class="status-pill status-pill--warn"
-          title="Status Pengaturan"
+          class="status-pill status-pill--ok"
+          title="Status Koneksi"
         >
           <span class="status-dot" aria-hidden="true"></span>
-          <span id="statusPillText">Atur API</span>
+          <span id="statusPillText">Terhubung</span>
         </button>
 
         <button
@@ -88,8 +88,8 @@
 
   <!-- Main Content -->
   <main class="container">
-    <!-- Setup Reminder Banner (hidden once both URL & Key configured) -->
-    <div id="setupBanner" class="banner banner--info" role="status">
+    <!-- Setup Reminder Banner (shown only if Apps Script URL is cleared) -->
+    <div id="setupBanner" class="banner banner--info hidden" role="status">
       <div class="banner-icon" aria-hidden="true">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
           <circle cx="12" cy="12" r="10" />
@@ -98,8 +98,8 @@
         </svg>
       </div>
       <div class="banner-body">
-        <strong>Lengkapi Pengaturan Terlebih Dahulu</strong>
-        <p>Masukkan URL Google Apps Script dan Gemini API Key agar penyimpanan ke Google Sheets dan pemeriksaan AI dapat berjalan.</p>
+        <strong>URL Google Apps Script Kosong</strong>
+        <p>Gunakan URL default atau masukkan URL Google Apps Script agar penyimpanan Google Sheets dan pemeriksaan AI dapat berjalan.</p>
       </div>
       <button type="button" id="bannerSettingsBtn" class="btn btn--sm btn--secondary">Buka Pengaturan</button>
     </div>
@@ -288,18 +288,27 @@
                   <circle cx="12" cy="13" r="4" />
                 </svg>
               </span>
-              <strong>Ambil Foto / Upload Kertas Jawaban</strong>
-              <span class="muted small">Ketuk untuk membuka kamera HP (bisa tambah banyak halaman sesuai kebutuhan)</span>
+              <strong>Ambil Foto via Kamera</strong>
+              <span class="muted small">Buka kamera langsung di HP atau laptop (bisa foto banyak halaman sekaligus)</span>
             </button>
 
-            <button type="button" id="pickGalleryBtn" class="btn btn--secondary btn--full">
-              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-                <rect x="3" y="3" width="18" height="18" rx="2" ry="2" />
-                <circle cx="8.5" cy="8.5" r="1.5" />
-                <polyline points="21 15 16 10 5 21" />
-              </svg>
-              <span>Pilih dari Galeri / File Komputer</span>
-            </button>
+            <div class="upload-secondary-row">
+              <button type="button" id="pickGalleryBtn" class="btn btn--secondary btn--full">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                  <rect x="3" y="3" width="18" height="18" rx="2" ry="2" />
+                  <circle cx="8.5" cy="8.5" r="1.5" />
+                  <polyline points="21 15 16 10 5 21" />
+                </svg>
+                <span>Pilih dari Galeri / File Komputer</span>
+              </button>
+              <button type="button" id="nativeCameraBtn" class="btn btn--ghost btn--sm upload-native-link">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                  <rect x="5" y="2" width="14" height="20" rx="2" ry="2" />
+                  <line x1="12" y1="18" x2="12.01" y2="18" />
+                </svg>
+                <span>Pakai Aplikasi Kamera Bawaan HP</span>
+              </button>
+            </div>
           </div>
 
           <!-- Thumbnails -->
@@ -547,29 +556,16 @@
       <form id="settingsForm" class="modal-body">
         <div class="field">
           <label for="gasUrlInput">Google Apps Script Web App URL</label>
-          <input
-            type="url"
-            id="gasUrlInput"
-            placeholder="https://script.google.com/macros/s/.../exec"
-            autocomplete="off"
-          />
-          <span class="field-hint">URL hasil deploy Web App dari Google Sheets (akses: Anyone).</span>
-        </div>
-
-        <div class="field">
-          <label for="geminiKeyInput">Gemini API Key</label>
           <div class="input-with-btn">
             <input
-              type="password"
-              id="geminiKeyInput"
-              placeholder="AIza..."
+              type="url"
+              id="gasUrlInput"
+              placeholder="https://script.google.com/macros/s/.../exec"
               autocomplete="off"
             />
-            <button type="button" id="toggleApiKeyBtn" class="btn btn--secondary btn--sm" aria-label="Tampilkan atau sembunyikan API Key">
-              Lihat
-            </button>
+            <button type="button" id="resetGasUrlBtn" class="btn btn--secondary btn--sm">Default</button>
           </div>
-          <span class="field-hint">Dapatkan gratis di Google AI Studio. Kunci hanya disimpan di browser Anda.</span>
+          <span class="field-hint">Aplikasi sudah otomatis terhubung ke URL default. Ubah hanya jika ingin memakai deployment Web App lain.</span>
         </div>
 
         <div class="field">
@@ -578,11 +574,12 @@
             <option value="gemini-3.5-flash-lite">gemini-3.5-flash-lite (Direkomendasikan)</option>
             <option value="gemini-flash-latest">gemini-flash-latest</option>
           </select>
+          <span class="field-hint">Permintaan AI dikirim aman lewat Apps Script menggunakan <code>GEMINI_API_KEY</code> di Script Properties (tanpa API key di browser).</span>
         </div>
 
         <div class="helper-box">
           <strong>Butuh kode Google Apps Script?</strong>
-          <p class="muted small">Salin kode siap pakai untuk Google Sheets langsung dari aplikasi.</p>
+          <p class="muted small">Salin kode siap pakai (termasuk endpoint <code>periksa_ai</code>) untuk Google Sheets.</p>
           <button type="button" id="openScriptGuideBtn" class="btn btn--secondary btn--sm">
             Lihat &amp; Salin Kode Apps Script
           </button>
@@ -622,9 +619,10 @@
           <li>Buat Google Spreadsheet baru di Google Drive.</li>
           <li>Klik menu <strong>Extensions</strong> → <strong>Apps Script</strong>.</li>
           <li>Hapus isi default, lalu tempel kode di bawah ini dan klik <strong>Save</strong>.</li>
+          <li>Buka <strong>Project Settings</strong> → <strong>Script Properties</strong>, lalu tambahkan properti <code>GEMINI_API_KEY</code> dengan API Key dari Google AI Studio.</li>
           <li>Klik <strong>Deploy</strong> → <strong>New deployment</strong> → pilih <strong>Web app</strong>.</li>
           <li>Atur <em>Execute as</em>: <strong>Me</strong>, dan <em>Who has access</em>: <strong>Anyone</strong>.</li>
-          <li>Salin Web App URL dan tempel di menu <strong>Pengaturan</strong> KoreksiCepat.</li>
+          <li>Salin Web App URL jika ingin mengganti URL default di menu <strong>Pengaturan</strong> KoreksiCepat.</li>
         </ol>
         <div class="code-box-head">
           <span>Code.gs</span>
@@ -654,6 +652,92 @@
       <div class="modal-body">
         <p class="muted small">Pilih jawaban siswa yang benar-benar tertulis di kertas:</p>
         <div id="pgOverrideOptions" class="override-options"></div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ==================== MODAL: KAMERA LANGSUNG (HP & LAPTOP) ==================== -->
+  <div id="cameraModal" class="modal modal--camera hidden" role="dialog" aria-modal="true" aria-labelledby="cameraModalTitle">
+    <div class="modal-backdrop" data-close="cameraModal"></div>
+    <div class="modal-dialog modal-dialog--camera">
+      <div class="modal-header camera-modal-header">
+        <div>
+          <h3 id="cameraModalTitle">Kamera Lembar Jawaban</h3>
+          <p id="cameraStatusText" class="muted small">Menyiapkan kamera...</p>
+        </div>
+        <div class="camera-header-actions">
+          <span id="cameraCapturedBadge" class="badge badge--info">0 foto</span>
+          <button type="button" class="icon-btn" data-close="cameraModal" aria-label="Tutup Kamera">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+              <line x1="18" y1="6" x2="6" y2="18" />
+              <line x1="6" y1="6" x2="18" y2="18" />
+            </svg>
+          </button>
+        </div>
+      </div>
+
+      <div class="camera-body">
+        <div id="cameraToolbar" class="camera-toolbar hidden">
+          <label for="cameraDeviceSelect" class="sr-only">Pilih kamera</label>
+          <select id="cameraDeviceSelect" class="camera-device-select" aria-label="Pilih kamera"></select>
+        </div>
+
+        <div class="camera-stage" id="cameraStage">
+          <video id="cameraVideo" class="camera-video" autoplay playsinline muted></video>
+          <div id="cameraGuide" class="camera-guide" aria-hidden="true">
+            <div class="camera-guide-frame">
+              <span class="camera-guide-label">Posisikan kertas di dalam bingkai</span>
+            </div>
+          </div>
+          <div id="cameraFlash" class="camera-flash" aria-hidden="true"></div>
+
+          <div id="cameraLoading" class="camera-overlay">
+            <div class="spinner spinner--lg" aria-hidden="true"></div>
+            <p>Mengakses kamera perangkat...</p>
+          </div>
+
+          <div id="cameraError" class="camera-overlay camera-error hidden">
+            <div class="camera-error-icon" aria-hidden="true">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                <path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z" />
+                <line x1="1" y1="1" x2="23" y2="23" />
+              </svg>
+            </div>
+            <strong id="cameraErrorTitle">Kamera tidak dapat dibuka</strong>
+            <p id="cameraErrorMessage"></p>
+            <div class="camera-error-actions">
+              <button type="button" id="cameraRetryBtn" class="btn btn--primary btn--sm">Coba Lagi</button>
+              <button type="button" id="cameraFallbackNativeBtn" class="btn btn--secondary btn--sm">Kamera Bawaan HP</button>
+              <button type="button" id="cameraFallbackGalleryBtn" class="btn btn--secondary btn--sm">Upload File / Galeri</button>
+            </div>
+          </div>
+        </div>
+
+        <div class="camera-controls">
+          <div class="camera-control-side">
+            <button type="button" id="cameraLastThumbBtn" class="camera-last-thumb hidden" title="Lihat foto terakhir">
+              <img id="cameraLastThumbImg" src="" alt="Foto terakhir" />
+              <span id="cameraLastThumbCount" class="camera-thumb-count">1</span>
+            </button>
+            <button type="button" id="switchCameraBtn" class="camera-round-btn hidden" aria-label="Ganti kamera depan atau belakang" title="Ganti kamera">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                <path d="M20 10c0-4.4-3.6-8-8-8-2.8 0-5.3 1.4-6.7 3.6" />
+                <polyline points="2 4 5.3 5.6 6.9 2.3" />
+                <path d="M4 14c0 4.4 3.6 8 8 8 2.8 0 5.3-1.4 6.7-3.6" />
+                <polyline points="22 20 18.7 18.4 17.1 21.7" />
+              </svg>
+            </button>
+          </div>
+
+          <button type="button" id="shutterBtn" class="camera-shutter-btn" aria-label="Ambil foto" disabled>
+            <span class="camera-shutter-inner"></span>
+          </button>
+
+          <div class="camera-control-side camera-control-side--right">
+            <button type="button" id="cameraDoneBtn" class="btn btn--primary btn--sm">Selesai</button>
+          </div>
+        </div>
+        <p class="camera-hint">Tips: Foto bisa diambil berulang kali untuk beberapa halaman. Tekan <strong>Spasi</strong> di laptop untuk memotret.</p>
       </div>
     </div>
   </div>

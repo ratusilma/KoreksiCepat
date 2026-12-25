@@ -3,7 +3,8 @@
 
   const STORAGE_SETTINGS = 'koreksicepat_settings_v1';
   const STORAGE_DRAFT_KEY = 'koreksicepat_draft_kunci_v1';
-  const DEFAULT_GAS_URL = 'https://script.google.com/macros/s/AKfycbyh8Ke4iaHPhh8A-ZoE0HpvV4i14nT4EncusQ744as-toS4_qqL3Qdl72sgeUK9OtE/exec';
+  const DEFAULT_SCRIPT_URL = 'https://script.google.com/macros/s/AKfycbwVQyUA7Hj_OkojA4lUF01K3tgbzNrqtvE3-xngrYlPNXLYb2NEocI9eZ9U1PlYQrdS/exec';
+  const DEFAULT_GEMINI_MODEL = 'gemini-3.5-flash-lite';
   const PG_COUNT = 25;
   const PG_OPTIONS = ['A', 'B', 'C', 'D', 'E'];
   const ESAI_START = 26;
@@ -12,9 +13,12 @@
   const GAS_CODE_TEMPLATE = `/**
  * KoreksiCepat - Google Apps Script Backend
  * Tempel di Extensions -> Apps Script pada Google Sheets baru, lalu Deploy sebagai Web App.
+ * Tambahkan Script Property: GEMINI_API_KEY (Project Settings -> Script Properties).
  */
 var SHEET_KUNCI = 'Kunci_Jawaban';
 var SHEET_REKAP = 'Rekap_Nilai';
+var DEFAULT_GEMINI_MODEL = 'gemini-3.5-flash-lite';
+var ALLOWED_GEMINI_MODELS = ['gemini-3.5-flash-lite', 'gemini-flash-latest'];
 
 function getOrCreateSheets() {
   var ss = SpreadsheetApp.getActiveSpreadsheet();
@@ -41,12 +45,65 @@ function safeParseJson(value, fallback) {
   try { return typeof value === 'string' && value.trim() ? JSON.parse(value) : fallback; } catch (err) { return fallback; }
 }
 
+function extractJsonFromGeminiText(rawText) {
+  var cleaned = String(rawText || '').trim();
+  if (cleaned.indexOf('\`\`\`') === 0) {
+    cleaned = cleaned.replace(/^\`\`\`(?:json)?\\s*/i, '').replace(/\\s*\`\`\`$/, '').trim();
+  }
+  try {
+    return JSON.parse(cleaned);
+  } catch (err) {
+    var start = cleaned.indexOf('{');
+    var end = cleaned.lastIndexOf('}');
+    if (start !== -1 && end > start) return JSON.parse(cleaned.slice(start, end + 1));
+    throw new Error('Hasil dari Gemini bukan format JSON yang valid.');
+  }
+}
+
+function handlePeriksaAi(body) {
+  var apiKey = String(PropertiesService.getScriptProperties().getProperty('GEMINI_API_KEY') || '').trim();
+  if (!apiKey) return jsonResponse({ status: 'error', message: 'GEMINI_API_KEY belum diatur di Project Settings -> Script Properties pada Google Apps Script.' });
+  var images = Array.isArray(body.images) ? body.images : [];
+  if (images.length === 0) return jsonResponse({ status: 'error', message: 'Minimal 1 foto lembar jawaban wajib dikirim untuk pemeriksaan AI.' });
+  var prompt = String(body.prompt || '').trim();
+  if (!prompt) return jsonResponse({ status: 'error', message: 'Prompt pemeriksaan AI tidak boleh kosong.' });
+  var requestedModel = String(body.model || DEFAULT_GEMINI_MODEL).trim();
+  var model = ALLOWED_GEMINI_MODELS.indexOf(requestedModel) !== -1 ? requestedModel : DEFAULT_GEMINI_MODEL;
+  var parts = [{ text: prompt }];
+  for (var i = 0; i < images.length; i++) {
+    var img = images[i] || {};
+    var b64 = String(img.data || '').trim();
+    if (!b64) continue;
+    var mimeType = String(img.mime_type || 'image/jpeg').trim().toLowerCase();
+    if (mimeType.indexOf('image/') !== 0) mimeType = 'image/jpeg';
+    parts.push({ inline_data: { mime_type: mimeType, data: b64 } });
+  }
+  if (parts.length < 2) return jsonResponse({ status: 'error', message: 'Data gambar base64 tidak valid atau kosong.' });
+  var geminiPayload = { contents: [{ parts: parts }], generationConfig: { temperature: 0, responseMimeType: 'application/json' } };
+  var sysInstruction = String(body.systemInstruction || '').trim();
+  if (sysInstruction) geminiPayload.systemInstruction = { parts: [{ text: sysInstruction }] };
+  var endpoint = 'https://generativelanguage.googleapis.com/v1beta/models/' + encodeURIComponent(model) + ':generateContent?key=' + encodeURIComponent(apiKey);
+  var resp = UrlFetchApp.fetch(endpoint, { method: 'post', contentType: 'application/json', muteHttpExceptions: true, payload: JSON.stringify(geminiPayload) });
+  var statusCode = resp.getResponseCode();
+  var respJson = safeParseJson(resp.getContentText() || '', null);
+  if (statusCode < 200 || statusCode >= 300) {
+    var errMsg = (respJson && respJson.error && respJson.error.message) ? respJson.error.message : ('Gemini API HTTP ' + statusCode);
+    return jsonResponse({ status: 'error', message: errMsg, code: statusCode });
+  }
+  var candidateParts = (respJson && respJson.candidates && respJson.candidates[0] && respJson.candidates[0].content && Array.isArray(respJson.candidates[0].content.parts)) ? respJson.candidates[0].content.parts : [];
+  var textChunks = [];
+  for (var p = 0; p < candidateParts.length; p++) { if (candidateParts[p] && candidateParts[p].text) textChunks.push(String(candidateParts[p].text)); }
+  var candidateText = textChunks.join('').trim();
+  if (!candidateText) return jsonResponse({ status: 'error', message: 'Gemini tidak mengembalikan hasil. Pastikan foto jelas dan coba lagi.' });
+  return jsonResponse({ status: 'ok', model: model, data: extractJsonFromGeminiText(candidateText), text: candidateText });
+}
+
 function doGet(e) {
   try {
     var action = (e && e.parameter && e.parameter.action) ? String(e.parameter.action) : 'ping';
-    var sheets = getOrCreateSheets();
     if (action === 'get_kunci') {
-      var rows = sheets.kunciSheet.getDataRange().getValues();
+      var sheetsKunci = getOrCreateSheets();
+      var rows = sheetsKunci.kunciSheet.getDataRange().getValues();
       var data = [];
       for (var i = 1; i < rows.length; i++) {
         var row = rows[i];
@@ -62,7 +119,8 @@ function doGet(e) {
       return jsonResponse({ status: 'ok', data: data });
     }
     if (action === 'get_rekap') {
-      var rRows = sheets.rekapSheet.getDataRange().getValues();
+      var sheetsRekap = getOrCreateSheets();
+      var rRows = sheetsRekap.rekapSheet.getDataRange().getValues();
       var rekap = [];
       for (var j = 1; j < rRows.length; j++) {
         var r = rRows[j];
@@ -79,7 +137,8 @@ function doGet(e) {
       rekap.reverse();
       return jsonResponse({ status: 'ok', data: rekap });
     }
-    return jsonResponse({ status: 'ok', message: 'KoreksiCepat Apps Script aktif' });
+    var hasGeminiKey = Boolean(String(PropertiesService.getScriptProperties().getProperty('GEMINI_API_KEY') || '').trim());
+    return jsonResponse({ status: 'ok', message: 'KoreksiCepat Apps Script aktif', ai_configured: hasGeminiKey, default_model: DEFAULT_GEMINI_MODEL, actions: ['get_kunci', 'get_rekap', 'simpan_kunci', 'simpan_nilai', 'periksa_ai'] });
   } catch (err) {
     return jsonResponse({ status: 'error', message: err.message || String(err) });
   }
@@ -89,6 +148,7 @@ function doPost(e) {
   try {
     var body = JSON.parse((e && e.postData && e.postData.contents) ? e.postData.contents : '{}');
     var action = body.action ? String(body.action) : '';
+    if (action === 'periksa_ai') return handlePeriksaAi(body);
     var sheets = getOrCreateSheets();
     var nowIso = new Date().toISOString();
     if (action === 'simpan_kunci') {
@@ -130,15 +190,23 @@ function doPost(e) {
 
   const state = {
     settings: {
-      gasUrl: DEFAULT_GAS_URL,
-      geminiKey: '',
-      geminiModel: 'gemini-3.5-flash-lite'
+      gasUrl: DEFAULT_SCRIPT_URL,
+      geminiModel: DEFAULT_GEMINI_MODEL
     },
     activeTab: 'kunci',
     draft: createEmptyDraft(),
     exams: [],
     examsLoaded: false,
     photos: [], // { dataUrl, base64, mimeType, label, sizeKB }
+    camera: {
+      stream: null,
+      facingMode: 'environment',
+      deviceId: '',
+      devices: [],
+      requestId: 0,
+      isOpen: false,
+      activeFacing: 'environment'
+    },
     currentVerification: null, // { exam, nama_siswa, pg, esai }
     overridePgNo: null,
     rekap: [],
@@ -202,6 +270,9 @@ function doPost(e) {
     const modal = document.getElementById(id);
     if (modal) {
       modal.classList.add('hidden');
+      if (id === 'cameraModal') {
+        stopCameraStream();
+      }
       const anyOpen = $$('.modal').some((m) => !m.classList.contains('hidden'));
       if (!anyOpen) document.body.style.overflow = '';
     }
@@ -229,48 +300,48 @@ function doPost(e) {
       const raw = localStorage.getItem(STORAGE_SETTINGS);
       if (raw) {
         const parsed = JSON.parse(raw);
-        state.settings.gasUrl = String(parsed.gasUrl || DEFAULT_GAS_URL).trim();
-        state.settings.geminiKey = String(parsed.geminiKey || '').trim();
+        state.settings.gasUrl = String(parsed.gasUrl || DEFAULT_SCRIPT_URL).trim() || DEFAULT_SCRIPT_URL;
         state.settings.geminiModel = parsed.geminiModel === 'gemini-flash-latest'
           ? 'gemini-flash-latest'
-          : 'gemini-3.5-flash-lite';
+          : DEFAULT_GEMINI_MODEL;
+      } else {
+        state.settings.gasUrl = DEFAULT_SCRIPT_URL;
+        state.settings.geminiModel = DEFAULT_GEMINI_MODEL;
       }
     } catch (_) {
-      // Ignore corrupt storage
+      state.settings.gasUrl = DEFAULT_SCRIPT_URL;
+      state.settings.geminiModel = DEFAULT_GEMINI_MODEL;
     }
     updateSettingsUI();
   }
 
   function saveSettings() {
-    localStorage.setItem(STORAGE_SETTINGS, JSON.stringify(state.settings));
+    localStorage.setItem(STORAGE_SETTINGS, JSON.stringify({
+      gasUrl: state.settings.gasUrl,
+      geminiModel: state.settings.geminiModel
+    }));
     updateSettingsUI();
   }
 
   function updateSettingsUI() {
     const hasGas = Boolean(state.settings.gasUrl);
-    const hasKey = Boolean(state.settings.geminiKey);
     const pill = $('#statusPillBtn');
     const pillText = $('#statusPillText');
     const banner = $('#setupBanner');
 
-    if (hasGas && hasKey) {
+    if (hasGas) {
       pill.className = 'status-pill status-pill--ok';
       pillText.textContent = 'Terhubung';
       banner.classList.add('hidden');
-    } else if (hasGas || hasKey) {
-      pill.className = 'status-pill status-pill--warn';
-      pillText.textContent = hasGas ? 'API Key?' : 'URL Sheets?';
-      banner.classList.remove('hidden');
     } else {
       pill.className = 'status-pill status-pill--warn';
-      pillText.textContent = 'Atur API';
+      pillText.textContent = 'URL Sheets?';
       banner.classList.remove('hidden');
     }
   }
 
   function populateSettingsModal() {
     $('#gasUrlInput').value = state.settings.gasUrl;
-    $('#geminiKeyInput').value = state.settings.geminiKey;
     $('#geminiModelInput').value = state.settings.geminiModel;
     $('#testConnResult').classList.add('hidden');
   }
@@ -342,6 +413,9 @@ function doPost(e) {
     }
     if (tabName === 'rekap' && !state.rekapLoaded && state.settings.gasUrl) {
       fetchRekap();
+    }
+    if (tabName !== 'scan' && state.camera.isOpen) {
+      closeModal('cameraModal');
     }
   }
 
@@ -667,8 +741,359 @@ function doPost(e) {
     $('#analyzeBtn').disabled = !(exam && count > 0);
     $('#capturePhotoBtn').disabled = false;
     $('#pickGalleryBtn').disabled = false;
+    const nativeBtn = $('#nativeCameraBtn');
+    if (nativeBtn) {
+      nativeBtn.disabled = false;
+      nativeBtn.classList.toggle('hidden', !isLikelyMobileDevice());
+    }
     $('#photoCountBadge').textContent = count > 0 ? `${count} foto siap` : '0 foto';
     $('#photoCountBadge').className = count > 0 ? 'badge badge--info' : 'badge badge--neutral';
+    updateCameraModalPhotoMeta();
+  }
+
+  // ==================== Live Camera (HP & Laptop) ====================
+  function isCameraApiSupported() {
+    return Boolean(navigator.mediaDevices && typeof navigator.mediaDevices.getUserMedia === 'function');
+  }
+
+  function isLikelyMobileDevice() {
+    return /Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent || '')
+      || (navigator.maxTouchPoints > 1 && window.matchMedia && window.matchMedia('(pointer: coarse)').matches);
+  }
+
+  function stopCameraStream() {
+    state.camera.requestId += 1;
+    state.camera.isOpen = false;
+    const video = $('#cameraVideo');
+    if (state.camera.stream) {
+      try {
+        state.camera.stream.getTracks().forEach((track) => track.stop());
+      } catch (_) {
+        // Ignore stop errors
+      }
+      state.camera.stream = null;
+    }
+    if (video) {
+      video.srcObject = null;
+      video.classList.remove('is-mirrored');
+    }
+    const shutter = $('#shutterBtn');
+    if (shutter) shutter.disabled = true;
+  }
+
+  function updateCameraModalPhotoMeta() {
+    const badge = $('#cameraCapturedBadge');
+    const doneBtn = $('#cameraDoneBtn');
+    const thumbBtn = $('#cameraLastThumbBtn');
+    const thumbImg = $('#cameraLastThumbImg');
+    const thumbCount = $('#cameraLastThumbCount');
+    if (!badge || !doneBtn || !thumbBtn || !thumbImg || !thumbCount) return;
+
+    const count = state.photos.length;
+    badge.textContent = `${count} foto`;
+    doneBtn.textContent = count > 0 ? `Selesai (${count})` : 'Selesai';
+
+    let lastPreviewIdx = -1;
+    for (let i = state.photos.length - 1; i >= 0; i--) {
+      if (state.photos[i].previewSupported) {
+        lastPreviewIdx = i;
+        break;
+      }
+    }
+    if (count > 0 && lastPreviewIdx >= 0) {
+      thumbImg.src = state.photos[lastPreviewIdx].dataUrl;
+      thumbCount.textContent = String(count);
+      thumbBtn.dataset.previewIdx = String(lastPreviewIdx);
+      thumbBtn.classList.remove('hidden');
+    } else {
+      thumbBtn.classList.add('hidden');
+      delete thumbBtn.dataset.previewIdx;
+    }
+  }
+
+  function setCameraError(title, message) {
+    $('#cameraLoading').classList.add('hidden');
+    $('#cameraGuide').classList.add('hidden');
+    $('#cameraErrorTitle').textContent = title;
+    $('#cameraErrorMessage').textContent = message;
+    $('#cameraError').classList.remove('hidden');
+    $('#cameraStatusText').textContent = 'Kamera tidak aktif';
+    $('#shutterBtn').disabled = true;
+    const nativeBtn = $('#cameraFallbackNativeBtn');
+    if (nativeBtn) {
+      nativeBtn.classList.toggle('hidden', !isLikelyMobileDevice());
+    }
+  }
+
+  function describeCameraError(err) {
+    const name = String((err && err.name) || '');
+    if (!isCameraApiSupported()) {
+      const insecure = window.isSecureContext === false;
+      return {
+        title: 'Kamera langsung tidak tersedia',
+        message: insecure
+          ? 'Browser hanya mengizinkan akses kamera langsung melalui HTTPS atau localhost. Buka lewat alamat HTTPS, atau gunakan tombol Kamera Bawaan HP / Upload File.'
+          : 'Browser ini belum mendukung akses kamera langsung. Gunakan tombol Kamera Bawaan HP atau Upload File / Galeri.'
+      };
+    }
+    if (name === 'NotAllowedError' || name === 'PermissionDeniedError') {
+      return {
+        title: 'Izin kamera ditolak',
+        message: 'Izinkan akses kamera pada browser (ikon gembok/kamera di address bar HP atau laptop), lalu klik Coba Lagi.'
+      };
+    }
+    if (name === 'NotFoundError' || name === 'DevicesNotFoundError') {
+      return {
+        title: 'Kamera tidak ditemukan',
+        message: 'Tidak ada kamera yang terdeteksi di perangkat ini. Sambungkan webcam atau gunakan tombol Upload File / Galeri.'
+      };
+    }
+    if (name === 'NotReadableError' || name === 'TrackStartError') {
+      return {
+        title: 'Kamera sedang digunakan',
+        message: 'Kamera sedang dipakai oleh aplikasi lain (seperti Zoom, Google Meet, atau tab lain). Tutup aplikasi tersebut lalu klik Coba Lagi.'
+      };
+    }
+    if (name === 'OverconstrainedError' || name === 'ConstraintNotSatisfiedError') {
+      return {
+        title: 'Mode kamera tidak didukung',
+        message: 'Kamera yang dipilih tidak mendukung pengaturan ini. Coba ganti kamera atau gunakan Upload File / Galeri.'
+      };
+    }
+    return {
+      title: 'Gagal membuka kamera',
+      message: (err && err.message)
+        ? `${err.message}. Anda tetap bisa memakai Upload File / Galeri.`
+        : 'Terjadi kendala saat mengakses kamera. Silakan coba lagi atau gunakan Upload File / Galeri.'
+    };
+  }
+
+  async function refreshCameraDevices(activeDeviceId) {
+    if (!navigator.mediaDevices || typeof navigator.mediaDevices.enumerateDevices !== 'function') return;
+    try {
+      const all = await navigator.mediaDevices.enumerateDevices();
+      const videoInputs = all.filter((d) => d.kind === 'videoinput');
+      state.camera.devices = videoInputs;
+
+      const select = $('#cameraDeviceSelect');
+      const toolbar = $('#cameraToolbar');
+      const switchBtn = $('#switchCameraBtn');
+
+      if (select && toolbar) {
+        select.innerHTML = '';
+        videoInputs.forEach((dev, idx) => {
+          const opt = document.createElement('option');
+          opt.value = dev.deviceId;
+          opt.textContent = dev.label || `Kamera ${idx + 1}`;
+          select.appendChild(opt);
+        });
+        if (activeDeviceId && videoInputs.some((d) => d.deviceId === activeDeviceId)) {
+          select.value = activeDeviceId;
+        }
+        toolbar.classList.toggle('hidden', videoInputs.length < 2);
+      }
+
+      if (switchBtn) {
+        switchBtn.classList.toggle('hidden', videoInputs.length < 2 && !isLikelyMobileDevice());
+      }
+    } catch (_) {
+      // Ignore device enumeration errors
+    }
+  }
+
+  async function requestCameraStream({ deviceId = '', facingMode = 'environment' } = {}) {
+    const attempts = [];
+    if (deviceId) {
+      attempts.push({ video: { deviceId: { exact: deviceId }, width: { ideal: 1920 }, height: { ideal: 1080 } }, audio: false });
+      attempts.push({ video: { deviceId: { exact: deviceId } }, audio: false });
+    } else if (isLikelyMobileDevice()) {
+      attempts.push({ video: { facingMode: { ideal: facingMode }, width: { ideal: 1920 }, height: { ideal: 1080 } }, audio: false });
+      attempts.push({ video: { facingMode: facingMode }, audio: false });
+      attempts.push({ video: true, audio: false });
+    } else {
+      attempts.push({ video: { width: { ideal: 1920 }, height: { ideal: 1080 } }, audio: false });
+      attempts.push({ video: { width: { ideal: 1280 }, height: { ideal: 720 } }, audio: false });
+      attempts.push({ video: true, audio: false });
+    }
+
+    let lastErr = null;
+    for (const constraints of attempts) {
+      try {
+        return await navigator.mediaDevices.getUserMedia(constraints);
+      } catch (err) {
+        lastErr = err;
+        const name = String((err && err.name) || '');
+        if (name === 'NotAllowedError' || name === 'PermissionDeniedError' || name === 'NotReadableError' || name === 'TrackStartError') {
+          throw err;
+        }
+      }
+    }
+    throw lastErr || new Error('Kamera tidak tersedia.');
+  }
+
+  async function startCameraStream(options = {}) {
+    const requestId = ++state.camera.requestId;
+
+    if (state.camera.stream) {
+      try {
+        state.camera.stream.getTracks().forEach((t) => t.stop());
+      } catch (_) {
+        // Ignore
+      }
+      state.camera.stream = null;
+    }
+
+    $('#cameraError').classList.add('hidden');
+    $('#cameraLoading').classList.remove('hidden');
+    $('#cameraGuide').classList.add('hidden');
+    $('#shutterBtn').disabled = true;
+    $('#cameraStatusText').textContent = 'Menyiapkan kamera...';
+
+    if (!isCameraApiSupported()) {
+      const info = describeCameraError(null);
+      setCameraError(info.title, info.message);
+      return;
+    }
+
+    const desiredDeviceId = options.deviceId !== undefined ? options.deviceId : state.camera.deviceId;
+    const desiredFacing = options.facingMode || state.camera.facingMode || 'environment';
+
+    try {
+      const stream = await requestCameraStream({
+        deviceId: desiredDeviceId,
+        facingMode: desiredFacing
+      });
+
+      if (requestId !== state.camera.requestId || !state.camera.isOpen) {
+        stream.getTracks().forEach((t) => t.stop());
+        return;
+      }
+
+      state.camera.stream = stream;
+      state.camera.facingMode = desiredFacing;
+
+      const track = stream.getVideoTracks()[0];
+      const settings = track && typeof track.getSettings === 'function' ? track.getSettings() : {};
+      const activeDeviceId = settings.deviceId || desiredDeviceId || '';
+      state.camera.deviceId = activeDeviceId;
+
+      const detectedFacing = settings.facingMode || (isLikelyMobileDevice() ? desiredFacing : '');
+      state.camera.activeFacing = detectedFacing;
+
+      const video = $('#cameraVideo');
+      video.srcObject = stream;
+      // Mirror only selfie/front camera preview; captured image remains un-mirrored so AI reads text properly.
+      video.classList.toggle('is-mirrored', detectedFacing === 'user');
+      await video.play();
+
+      if (requestId !== state.camera.requestId || !state.camera.isOpen) {
+        stream.getTracks().forEach((t) => t.stop());
+        return;
+      }
+
+      $('#cameraLoading').classList.add('hidden');
+      $('#cameraGuide').classList.remove('hidden');
+      $('#shutterBtn').disabled = false;
+
+      const w = video.videoWidth || settings.width || 0;
+      const h = video.videoHeight || settings.height || 0;
+      const resText = w && h ? `${w}×${h}` : 'Aktif';
+      const label = (track && track.label) ? track.label : (detectedFacing === 'user' ? 'Kamera Depan' : 'Kamera Belakang');
+      $('#cameraStatusText').textContent = `${label} • ${resText}`;
+
+      await refreshCameraDevices(activeDeviceId);
+    } catch (err) {
+      if (requestId !== state.camera.requestId || !state.camera.isOpen) return;
+      const info = describeCameraError(err);
+      setCameraError(info.title, info.message);
+    }
+  }
+
+  function openCameraModal() {
+    updateCameraModalPhotoMeta();
+    state.camera.isOpen = true;
+    openModal('cameraModal');
+    startCameraStream();
+  }
+
+  async function switchCamera() {
+    if (!state.camera.isOpen) return;
+    if (state.camera.devices.length >= 2) {
+      const curIdx = state.camera.devices.findIndex((d) => d.deviceId === state.camera.deviceId);
+      const nextDev = state.camera.devices[(curIdx + 1) % state.camera.devices.length];
+      state.camera.deviceId = nextDev.deviceId;
+      const nextFacing = state.camera.facingMode === 'environment' ? 'user' : 'environment';
+      await startCameraStream({ deviceId: nextDev.deviceId, facingMode: nextFacing });
+      return;
+    }
+    const nextFacing = state.camera.facingMode === 'environment' ? 'user' : 'environment';
+    state.camera.deviceId = '';
+    await startCameraStream({ deviceId: '', facingMode: nextFacing });
+  }
+
+  function captureFromCameraVideo(maxDimension = 1600, quality = 0.86) {
+    const video = $('#cameraVideo');
+    if (!video || !state.camera.stream || video.readyState < 2 || !video.videoWidth || !video.videoHeight) {
+      showToast('Kamera belum siap. Tunggu sebentar lalu coba lagi.', 'warn');
+      return;
+    }
+
+    let width = video.videoWidth;
+    let height = video.videoHeight;
+    if (width > maxDimension || height > maxDimension) {
+      if (width >= height) {
+        height = Math.round((height * maxDimension) / width);
+        width = maxDimension;
+      } else {
+        width = Math.round((width * maxDimension) / height);
+        height = maxDimension;
+      }
+    }
+
+    const canvas = document.createElement('canvas');
+    canvas.width = width;
+    canvas.height = height;
+    const ctx = canvas.getContext('2d');
+    if (!ctx) {
+      showToast('Browser gagal memproses gambar dari kamera.', 'error');
+      return;
+    }
+    ctx.fillStyle = '#FFFFFF';
+    ctx.fillRect(0, 0, width, height);
+    ctx.drawImage(video, 0, 0, width, height);
+
+    const dataUrl = canvas.toDataURL('image/jpeg', quality);
+    const base64 = dataUrl.split(',')[1] || '';
+    if (!base64) {
+      showToast('Gagal mengambil gambar dari kamera.', 'error');
+      return;
+    }
+
+    const approxKB = Math.max(1, Math.round((base64.length * 3) / 4 / 1024));
+    const idx = state.photos.length + 1;
+    state.photos.push({
+      dataUrl,
+      base64,
+      mimeType: 'image/jpeg',
+      sizeKB: approxKB,
+      fileName: `kamera_${Date.now()}.jpg`,
+      extLabel: 'JPG',
+      previewSupported: true,
+      compressed: true,
+      label: `Foto ${idx}`
+    });
+
+    const flash = $('#cameraFlash');
+    if (flash) {
+      flash.classList.add('is-active');
+      requestAnimationFrame(() => {
+        setTimeout(() => flash.classList.remove('is-active'), 60);
+      });
+    }
+
+    renderPhotoPreviews();
+    updateAnalyzeButtonState();
+    showToast(`Foto ${idx} berhasil diambil!`, 'success', 1600);
   }
 
   function inferImageMimeType(file) {
@@ -1028,65 +1453,41 @@ function doPost(e) {
       showToast('Upload atau ambil minimal 1 foto lembar jawaban.', 'warn');
       return;
     }
-    if (!state.settings.geminiKey) {
-      showToast('Masukkan Gemini API Key di Pengaturan terlebih dahulu.', 'warn');
+    if (!state.settings.gasUrl) {
+      showToast('URL Google Apps Script belum diatur.', 'warn');
       populateSettingsModal();
       openModal('settingsModal');
       return;
     }
 
     const manualName = $('#scanStudentName').value.trim();
+    const model = state.settings.geminiModel || DEFAULT_GEMINI_MODEL;
 
     $('#scanSetupView').classList.add('hidden');
     $('#verificationView').classList.add('hidden');
     $('#scanLoadingView').classList.remove('hidden');
     $('#loadingTitle').textContent = 'Memeriksa Lembar Jawaban...';
-    $('#loadingSubtitle').textContent = `Mengirim ${state.photos.length} foto ke ${state.settings.geminiModel}...`;
+    $('#loadingSubtitle').textContent = `Mengirim ${state.photos.length} foto melalui Apps Script ke ${model}...`;
 
     try {
-      const prompt = buildGeminiPrompt(exam, manualName);
-      const parts = [{ text: prompt }];
-      state.photos.forEach((photo) => {
-        parts.push({
-          inline_data: {
-            mime_type: photo.mimeType,
-            data: photo.base64
-          }
-        });
+      const res = await gasPost({
+        action: 'periksa_ai',
+        model,
+        systemInstruction: buildGeminiSystemInstruction(),
+        prompt: buildGeminiPrompt(exam, manualName),
+        images: state.photos.map((photo) => ({
+          mime_type: photo.mimeType,
+          data: photo.base64
+        }))
       });
 
-      const model = state.settings.geminiModel || 'gemini-3.5-flash-lite';
-      const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent?key=${encodeURIComponent(state.settings.geminiKey)}`;
-
-      const resp = await fetch(endpoint, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          systemInstruction: {
-            parts: [{ text: buildGeminiSystemInstruction() }]
-          },
-          contents: [{ parts }],
-          generationConfig: {
-            temperature: 0,
-            responseMimeType: 'application/json'
-          }
-        })
-      });
-
-      const json = await resp.json();
-      if (!resp.ok) {
-        const msg = (json && json.error && json.error.message) ? json.error.message : `HTTP ${resp.status}`;
-        throw new Error(msg);
+      if (!isGasSuccess(res)) {
+        throw new Error(res.message || 'Gagal memeriksa lembar jawaban via Apps Script.');
       }
 
-      const candidateText = json?.candidates?.[0]?.content?.parts
-        ?.map((p) => p.text || '')
-        .join('') || '';
-      if (!candidateText) {
-        throw new Error('Gemini tidak mengembalikan hasil. Pastikan foto jelas dan coba lagi.');
-      }
-
-      const parsed = extractJsonFromText(candidateText);
+      const parsed = (res.data && typeof res.data === 'object')
+        ? res.data
+        : extractJsonFromText(res.text || '');
       state.currentVerification = normalizeVerificationData(exam, parsed, manualName);
 
       renderVerificationView();
@@ -1570,23 +1971,31 @@ function doPost(e) {
         $$('.modal').forEach((m) => {
           if (!m.classList.contains('hidden')) closeModal(m.id);
         });
+        return;
+      }
+      if (e.code === 'Space' && state.camera.isOpen && $('#lightboxModal').classList.contains('hidden')) {
+        const tag = (e.target && e.target.tagName) ? e.target.tagName.toUpperCase() : '';
+        const allowButton = tag !== 'BUTTON' || e.target.id === 'shutterBtn';
+        if (tag !== 'INPUT' && tag !== 'TEXTAREA' && tag !== 'SELECT' && allowButton && !$('#shutterBtn').disabled) {
+          e.preventDefault();
+          captureFromCameraVideo();
+        }
       }
     });
 
-    // Toggle API key visibility
-    $('#toggleApiKeyBtn').addEventListener('click', () => {
-      const input = $('#geminiKeyInput');
-      const isPwd = input.type === 'password';
-      input.type = isPwd ? 'text' : 'password';
-      $('#toggleApiKeyBtn').textContent = isPwd ? 'Sembunyi' : 'Lihat';
+    window.addEventListener('pagehide', stopCameraStream);
+
+    // Reset GAS URL to default
+    $('#resetGasUrlBtn').addEventListener('click', () => {
+      $('#gasUrlInput').value = DEFAULT_SCRIPT_URL;
+      showToast('URL dikembalikan ke default. Klik Simpan Pengaturan untuk menerapkan.', 'info');
     });
 
     // Save settings
     $('#settingsForm').addEventListener('submit', (e) => {
       e.preventDefault();
-      state.settings.gasUrl = $('#gasUrlInput').value.trim();
-      state.settings.geminiKey = $('#geminiKeyInput').value.trim();
-      state.settings.geminiModel = $('#geminiModelInput').value;
+      state.settings.gasUrl = $('#gasUrlInput').value.trim() || DEFAULT_SCRIPT_URL;
+      state.settings.geminiModel = $('#geminiModelInput').value || DEFAULT_GEMINI_MODEL;
       saveSettings();
       state.examsLoaded = false;
       state.rekapLoaded = false;
@@ -1598,29 +2007,43 @@ function doPost(e) {
 
     // Test GAS connection
     $('#testConnBtn').addEventListener('click', async () => {
-      const url = $('#gasUrlInput').value.trim();
+      const url = $('#gasUrlInput').value.trim() || DEFAULT_SCRIPT_URL;
       const box = $('#testConnResult');
-      if (!url) {
-        box.className = 'test-result is-err';
-        box.textContent = 'Masukkan URL Google Apps Script terlebih dahulu.';
-        box.classList.remove('hidden');
-        return;
-      }
       box.className = 'test-result';
-      box.textContent = 'Mengetes koneksi ke Google Sheets...';
+      box.textContent = 'Mengetes koneksi ke Google Sheets & Apps Script...';
       box.classList.remove('hidden');
 
       try {
         const sep = url.includes('?') ? '&' : '?';
-        const resp = await fetch(`${url}${sep}action=get_kunci&_t=${Date.now()}`, { redirect: 'follow' });
-        const json = await resp.json();
-        if (isGasSuccess(json)) {
-          const count = Array.isArray(json.data) ? json.data.length : 0;
-          box.className = 'test-result is-ok';
-          box.textContent = `Berhasil terhubung! Ditemukan ${count} kunci ujian tersimpan.`;
-        } else {
+        const [kunciResp, pingResp] = await Promise.all([
+          fetch(`${url}${sep}action=get_kunci&_t=${Date.now()}`, { redirect: 'follow' }),
+          fetch(`${url}${sep}action=ping&_t=${Date.now()}`, { redirect: 'follow' }).catch(() => null)
+        ]);
+        const json = await kunciResp.json();
+        if (!isGasSuccess(json)) {
           throw new Error(json.message || 'Status respons tidak valid');
         }
+        const count = Array.isArray(json.data) ? json.data.length : 0;
+        let aiNote = '';
+        if (pingResp && pingResp.ok) {
+          try {
+            const pingJson = await pingResp.json();
+            if (pingJson && Array.isArray(pingJson.actions)) {
+              const hasPeriksaAi = pingJson.actions.includes('periksa_ai');
+              if (!hasPeriksaAi) {
+                aiNote = ' Endpoint periksa_ai belum terdeteksi (update & deploy ulang Code.gs).';
+              } else if (pingJson.ai_configured === false) {
+                aiNote = ' GEMINI_API_KEY belum diatur di Script Properties.';
+              } else if (pingJson.ai_configured === true) {
+                aiNote = ' Endpoint AI siap digunakan.';
+              }
+            }
+          } catch (_) {
+            // Ignore optional ping parse error
+          }
+        }
+        box.className = 'test-result is-ok';
+        box.textContent = `Berhasil terhubung! Ditemukan ${count} kunci ujian tersimpan.${aiNote}`;
       } catch (err) {
         box.className = 'test-result is-err';
         box.textContent = `Gagal terhubung: ${err.message}`;
@@ -1724,8 +2147,31 @@ function doPost(e) {
     $('#refreshExamsBtn').addEventListener('click', () => fetchExams());
     $('#selectExam').addEventListener('change', renderSelectedExamInfo);
 
-    $('#capturePhotoBtn').addEventListener('click', () => $('#cameraInput').click());
+    $('#capturePhotoBtn').addEventListener('click', openCameraModal);
+    $('#nativeCameraBtn').addEventListener('click', () => $('#cameraInput').click());
     $('#pickGalleryBtn').addEventListener('click', () => $('#galleryInput').click());
+
+    // Live camera modal controls
+    $('#shutterBtn').addEventListener('click', () => captureFromCameraVideo());
+    $('#switchCameraBtn').addEventListener('click', () => switchCamera());
+    $('#cameraDeviceSelect').addEventListener('change', (e) => {
+      state.camera.deviceId = e.target.value;
+      startCameraStream({ deviceId: e.target.value });
+    });
+    $('#cameraRetryBtn').addEventListener('click', () => startCameraStream());
+    $('#cameraFallbackNativeBtn').addEventListener('click', () => {
+      closeModal('cameraModal');
+      $('#cameraInput').click();
+    });
+    $('#cameraFallbackGalleryBtn').addEventListener('click', () => {
+      closeModal('cameraModal');
+      $('#galleryInput').click();
+    });
+    $('#cameraDoneBtn').addEventListener('click', () => closeModal('cameraModal'));
+    $('#cameraLastThumbBtn').addEventListener('click', (e) => {
+      const idx = Number(e.currentTarget.dataset.previewIdx);
+      if (Number.isInteger(idx) && idx >= 0) openLightbox(idx);
+    });
     $('#cameraInput').addEventListener('change', (e) => {
       handleFilesSelected(e.target.files);
       e.target.value = '';

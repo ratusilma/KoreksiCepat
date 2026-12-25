@@ -5,13 +5,18 @@
  * 1. Buat Google Spreadsheet baru.
  * 2. Buka Extensions -> Apps Script.
  * 3. Hapus semua kode lama, tempel file ini, lalu Save.
- * 4. Klik Deploy -> New deployment -> Web app.
- * 5. Execute as: Me | Who has access: Anyone.
- * 6. Salin URL Web App ke menu Pengaturan di aplikasi KoreksiCepat.
+ * 4. Tambahkan API Key Gemini di Project Settings -> Script Properties:
+ *    - Property: GEMINI_API_KEY
+ *    - Value   : (API Key dari Google AI Studio)
+ * 5. Klik Deploy -> New deployment -> Web app.
+ * 6. Execute as: Me | Who has access: Anyone.
+ * 7. Salin URL Web App jika ingin mengganti URL default di menu Pengaturan.
  */
 
 var SHEET_KUNCI = 'Kunci_Jawaban';
 var SHEET_REKAP = 'Rekap_Nilai';
+var DEFAULT_GEMINI_MODEL = 'gemini-3.5-flash-lite';
+var ALLOWED_GEMINI_MODELS = ['gemini-3.5-flash-lite', 'gemini-flash-latest'];
 
 function getOrCreateSheets() {
   var ss = SpreadsheetApp.getActiveSpreadsheet();
@@ -72,13 +77,161 @@ function safeParseJson(value, fallback) {
   }
 }
 
+function extractJsonFromGeminiText(rawText) {
+  var cleaned = String(rawText || '').trim();
+  if (cleaned.indexOf('```') === 0) {
+    cleaned = cleaned.replace(/^```(?:json)?\s*/i, '').replace(/\s*```$/, '').trim();
+  }
+  try {
+    return JSON.parse(cleaned);
+  } catch (err) {
+    var start = cleaned.indexOf('{');
+    var end = cleaned.lastIndexOf('}');
+    if (start !== -1 && end > start) {
+      return JSON.parse(cleaned.slice(start, end + 1));
+    }
+    throw new Error('Hasil dari Gemini bukan format JSON yang valid.');
+  }
+}
+
+function handlePeriksaAi(body) {
+  var props = PropertiesService.getScriptProperties();
+  var apiKey = String(props.getProperty('GEMINI_API_KEY') || '').trim();
+  if (!apiKey) {
+    return jsonResponse({
+      status: 'error',
+      message: 'GEMINI_API_KEY belum diatur di Project Settings -> Script Properties pada Google Apps Script.'
+    });
+  }
+
+  var images = Array.isArray(body.images) ? body.images : [];
+  if (images.length === 0) {
+    return jsonResponse({
+      status: 'error',
+      message: 'Minimal 1 foto lembar jawaban wajib dikirim untuk pemeriksaan AI.'
+    });
+  }
+
+  var prompt = String(body.prompt || '').trim();
+  if (!prompt) {
+    return jsonResponse({
+      status: 'error',
+      message: 'Prompt pemeriksaan AI tidak boleh kosong.'
+    });
+  }
+
+  var requestedModel = String(body.model || DEFAULT_GEMINI_MODEL).trim();
+  var model = ALLOWED_GEMINI_MODELS.indexOf(requestedModel) !== -1
+    ? requestedModel
+    : DEFAULT_GEMINI_MODEL;
+
+  var parts = [{ text: prompt }];
+  for (var i = 0; i < images.length; i++) {
+    var img = images[i] || {};
+    var b64 = String(img.data || '').trim();
+    if (!b64) continue;
+    var mimeType = String(img.mime_type || 'image/jpeg').trim().toLowerCase();
+    if (mimeType.indexOf('image/') !== 0) mimeType = 'image/jpeg';
+    parts.push({
+      inline_data: {
+        mime_type: mimeType,
+        data: b64
+      }
+    });
+  }
+
+  if (parts.length < 2) {
+    return jsonResponse({
+      status: 'error',
+      message: 'Data gambar base64 tidak valid atau kosong.'
+    });
+  }
+
+  var geminiPayload = {
+    contents: [{ parts: parts }],
+    generationConfig: {
+      temperature: 0,
+      responseMimeType: 'application/json'
+    }
+  };
+
+  var sysInstruction = String(body.systemInstruction || '').trim();
+  if (sysInstruction) {
+    geminiPayload.systemInstruction = {
+      parts: [{ text: sysInstruction }]
+    };
+  }
+
+  var endpoint = 'https://generativelanguage.googleapis.com/v1beta/models/'
+    + encodeURIComponent(model)
+    + ':generateContent?key='
+    + encodeURIComponent(apiKey);
+
+  var resp = UrlFetchApp.fetch(endpoint, {
+    method: 'post',
+    contentType: 'application/json',
+    muteHttpExceptions: true,
+    payload: JSON.stringify(geminiPayload)
+  });
+
+  var statusCode = resp.getResponseCode();
+  var respText = resp.getContentText() || '';
+  var respJson = safeParseJson(respText, null);
+
+  if (statusCode < 200 || statusCode >= 300) {
+    var errMsg = (respJson && respJson.error && respJson.error.message)
+      ? respJson.error.message
+      : ('Gemini API HTTP ' + statusCode);
+    return jsonResponse({
+      status: 'error',
+      message: errMsg,
+      code: statusCode
+    });
+  }
+
+  if (!respJson || !Array.isArray(respJson.candidates) || respJson.candidates.length === 0) {
+    var blockReason = (respJson && respJson.promptFeedback && respJson.promptFeedback.blockReason)
+      ? (' (' + respJson.promptFeedback.blockReason + ')')
+      : '';
+    return jsonResponse({
+      status: 'error',
+      message: 'Gemini tidak mengembalikan hasil' + blockReason + '. Pastikan foto jelas dan coba lagi.'
+    });
+  }
+
+  var candidateParts = (respJson.candidates[0].content && Array.isArray(respJson.candidates[0].content.parts))
+    ? respJson.candidates[0].content.parts
+    : [];
+  var textChunks = [];
+  for (var p = 0; p < candidateParts.length; p++) {
+    if (candidateParts[p] && candidateParts[p].text) {
+      textChunks.push(String(candidateParts[p].text));
+    }
+  }
+  var candidateText = textChunks.join('').trim();
+  if (!candidateText) {
+    return jsonResponse({
+      status: 'error',
+      message: 'Respon teks dari Gemini kosong. Pastikan foto jelas dan coba lagi.'
+    });
+  }
+
+  var parsedData = extractJsonFromGeminiText(candidateText);
+  return jsonResponse({
+    status: 'ok',
+    model: model,
+    data: parsedData,
+    text: candidateText
+  });
+}
+
 function doGet(e) {
   try {
     var action = (e && e.parameter && e.parameter.action) ? String(e.parameter.action) : 'ping';
-    var sheets = getOrCreateSheets();
 
     if (action === 'get_kunci') {
-      var rows = sheets.kunciSheet.getDataRange().getValues();
+      var sheetsKunci = getOrCreateSheets();
+      var rows = sheetsKunci.kunciSheet.getDataRange().getValues();
       var data = [];
       for (var i = 1; i < rows.length; i++) {
         var row = rows[i];
@@ -99,7 +252,8 @@ function doGet(e) {
     }
 
     if (action === 'get_rekap') {
-      var rRows = sheets.rekapSheet.getDataRange().getValues();
+      var sheetsRekap = getOrCreateSheets();
+      var rRows = sheetsRekap.rekapSheet.getDataRange().getValues();
       var rekap = [];
       for (var j = 1; j < rRows.length; j++) {
         var r = rRows[j];
@@ -127,10 +281,13 @@ function doGet(e) {
       return jsonResponse({ status: 'ok', data: rekap });
     }
 
+    var hasGeminiKey = Boolean(String(PropertiesService.getScriptProperties().getProperty('GEMINI_API_KEY') || '').trim());
     return jsonResponse({
       status: 'ok',
       message: 'KoreksiCepat Apps Script aktif',
-      actions: ['get_kunci', 'get_rekap', 'simpan_kunci', 'simpan_nilai']
+      ai_configured: hasGeminiKey,
+      default_model: DEFAULT_GEMINI_MODEL,
+      actions: ['get_kunci', 'get_rekap', 'simpan_kunci', 'simpan_nilai', 'periksa_ai']
     });
   } catch (err) {
     return jsonResponse({ status: 'error', message: err.message || String(err) });
@@ -142,8 +299,13 @@ function doPost(e) {
     var raw = (e && e.postData && e.postData.contents) ? e.postData.contents : '{}';
     var body = JSON.parse(raw);
     var action = body.action ? String(body.action) : '';
-    var sheets = getOrCreateSheets();
     var nowIso = new Date().toISOString();
+
+    if (action === 'periksa_ai') {
+      return handlePeriksaAi(body);
+    }
+
+    var sheets = getOrCreateSheets();
 
     if (action === 'simpan_kunci') {
       var idUjian = body.id_ujian ? String(body.id_ujian) : ('UJ-' + new Date().getTime());
