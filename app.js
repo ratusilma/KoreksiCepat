@@ -1,7 +1,8 @@
 (() => {
   'use strict';
 
-  const STORAGE_SETTINGS = 'koreksicepat_settings_v1';
+  const STORAGE_SETTINGS = 'koreksicepat_settings_v2';
+  const STORAGE_SETTINGS_LEGACY = 'koreksicepat_settings_v1';
   const STORAGE_DRAFT_KEY = 'koreksicepat_draft_kunci_v1';
   const DEFAULT_SCRIPT_URL = 'https://script.google.com/macros/s/AKfycbzAWf4hd0dXN1ue6URNL9_CxdYdtwvJjhE2OiGFX4n8QO2EVLw0ZwGxCOlYpCytEHvc/exec';
   const DEFAULT_GEMINI_MODEL = 'gemini-3.5-flash-lite';
@@ -297,17 +298,29 @@ function doPost(e) {
 
   // ==================== Storage & Settings ====================
   function loadSettings() {
+    state.settings.gasUrl = DEFAULT_SCRIPT_URL;
+    state.settings.geminiModel = DEFAULT_GEMINI_MODEL;
+
     try {
       const raw = localStorage.getItem(STORAGE_SETTINGS);
       if (raw) {
         const parsed = JSON.parse(raw);
-        state.settings.gasUrl = String(parsed.gasUrl || DEFAULT_SCRIPT_URL).trim() || DEFAULT_SCRIPT_URL;
+        const customUrl = String(parsed.customGasUrl || '').trim();
+        state.settings.gasUrl = customUrl || DEFAULT_SCRIPT_URL;
         state.settings.geminiModel = parsed.geminiModel === 'gemini-flash-latest'
           ? 'gemini-flash-latest'
           : DEFAULT_GEMINI_MODEL;
       } else {
-        state.settings.gasUrl = DEFAULT_SCRIPT_URL;
-        state.settings.geminiModel = DEFAULT_GEMINI_MODEL;
+        // Migrate away from legacy v1 settings so stale old Apps Script URLs
+        // cached on other devices automatically switch to DEFAULT_SCRIPT_URL.
+        const legacyRaw = localStorage.getItem(STORAGE_SETTINGS_LEGACY);
+        if (legacyRaw) {
+          const legacyParsed = JSON.parse(legacyRaw);
+          state.settings.geminiModel = legacyParsed.geminiModel === 'gemini-flash-latest'
+            ? 'gemini-flash-latest'
+            : DEFAULT_GEMINI_MODEL;
+          localStorage.removeItem(STORAGE_SETTINGS_LEGACY);
+        }
       }
     } catch (_) {
       state.settings.gasUrl = DEFAULT_SCRIPT_URL;
@@ -317,8 +330,10 @@ function doPost(e) {
   }
 
   function saveSettings() {
+    const trimmedUrl = String(state.settings.gasUrl || '').trim();
+    const customGasUrl = (trimmedUrl && trimmedUrl !== DEFAULT_SCRIPT_URL) ? trimmedUrl : '';
     localStorage.setItem(STORAGE_SETTINGS, JSON.stringify({
-      gasUrl: state.settings.gasUrl,
+      customGasUrl,
       geminiModel: state.settings.geminiModel
     }));
     updateSettingsUI();
