@@ -3,7 +3,7 @@
 
   const STORAGE_SETTINGS = 'koreksicepat_settings_v1';
   const STORAGE_DRAFT_KEY = 'koreksicepat_draft_kunci_v1';
-  const DEFAULT_SCRIPT_URL = 'https://script.google.com/macros/s/AKfycbwVQyUA7Hj_OkojA4lUF01K3tgbzNrqtvE3-xngrYlPNXLYb2NEocI9eZ9U1PlYQrdS/exec';
+  const DEFAULT_SCRIPT_URL = 'https://script.google.com/macros/s/AKfycbzAWf4hd0dXN1ue6URNL9_CxdYdtwvJjhE2OiGFX4n8QO2EVLw0ZwGxCOlYpCytEHvc/exec';
   const DEFAULT_GEMINI_MODEL = 'gemini-3.5-flash-lite';
   const PG_COUNT = 25;
   const PG_OPTIONS = ['A', 'B', 'C', 'D', 'E'];
