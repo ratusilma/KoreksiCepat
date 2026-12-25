@@ -9,3 +9,4 @@ credentials.json
 node_modules/
 .DS_Store
 *.log
+google-apps-script/
