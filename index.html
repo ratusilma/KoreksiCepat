@@ -1,0 +1,682 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <meta name="theme-color" content="#0f766e" />
+  <title>KoreksiCepat — Pemeriksa Lembar Jawaban AI</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link
+    href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap"
+    rel="stylesheet"
+  />
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+  <!-- Header -->
+  <header class="app-header">
+    <div class="header-inner">
+      <div class="brand">
+        <div class="brand-mark" aria-hidden="true">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M9 11l3 3L22 4" />
+            <path d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11" />
+          </svg>
+        </div>
+        <div class="brand-text">
+          <h1>KoreksiCepat</h1>
+          <span class="brand-sub">Periksa Ujian Kertas dengan AI</span>
+        </div>
+      </div>
+
+      <div class="header-actions">
+        <button
+          type="button"
+          id="statusPillBtn"
+          class="status-pill status-pill--warn"
+          title="Status Pengaturan"
+        >
+          <span class="status-dot" aria-hidden="true"></span>
+          <span id="statusPillText">Atur API</span>
+        </button>
+
+        <button
+          type="button"
+          id="openSettingsBtn"
+          class="icon-btn"
+          aria-label="Pengaturan"
+          title="Pengaturan"
+        >
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <circle cx="12" cy="12" r="3" />
+            <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09a1.65 1.65 0 0 0-1-1.51 1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09a1.65 1.65 0 0 0 1.51-1 1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33h.01a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82v.01a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z" />
+          </svg>
+        </button>
+      </div>
+    </div>
+  </header>
+
+  <!-- Primary Navigation (Desktop top tabs / Mobile fixed bottom bar via CSS) -->
+  <nav class="main-nav" aria-label="Navigasi Utama">
+    <div class="nav-inner">
+      <button type="button" class="nav-tab is-active" data-tab="kunci" aria-current="page">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M21 2l-2 2m-7.61 7.61a5.5 5.5 0 1 1-7.778 7.778 5.5 5.5 0 0 1 7.777-7.777zm0 0L15.5 7.5m0 0l3 3L22 7l-3-3m-3.5 3.5L19 4" />
+        </svg>
+        <span>Atur Kunci</span>
+      </button>
+
+      <button type="button" class="nav-tab" data-tab="scan">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z" />
+          <circle cx="12" cy="13" r="4" />
+        </svg>
+        <span>Scan Ujian</span>
+      </button>
+
+      <button type="button" class="nav-tab" data-tab="rekap">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+          <line x1="18" y1="20" x2="18" y2="10" />
+          <line x1="12" y1="20" x2="12" y2="4" />
+          <line x1="6" y1="20" x2="6" y2="14" />
+        </svg>
+        <span>Rekap Nilai</span>
+      </button>
+    </div>
+  </nav>
+
+  <!-- Main Content -->
+  <main class="container">
+    <!-- Setup Reminder Banner (hidden once both URL & Key configured) -->
+    <div id="setupBanner" class="banner banner--info" role="status">
+      <div class="banner-icon" aria-hidden="true">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+          <circle cx="12" cy="12" r="10" />
+          <line x1="12" y1="16" x2="12" y2="12" />
+          <line x1="12" y1="8" x2="12.01" y2="8" />
+        </svg>
+      </div>
+      <div class="banner-body">
+        <strong>Lengkapi Pengaturan Terlebih Dahulu</strong>
+        <p>Masukkan URL Google Apps Script dan Gemini API Key agar penyimpanan ke Google Sheets dan pemeriksaan AI dapat berjalan.</p>
+      </div>
+      <button type="button" id="bannerSettingsBtn" class="btn btn--sm btn--secondary">Buka Pengaturan</button>
+    </div>
+
+    <!-- ==================== TAB 1: ATUR KUNCI ==================== -->
+    <section id="tab-kunci" class="tab-panel is-active" aria-labelledby="heading-kunci">
+      <div class="section-head">
+        <div>
+          <h2 id="heading-kunci">Atur Kunci Jawaban</h2>
+          <p class="muted">Siapkan 25 soal Pilihan Ganda dan 5 soal Esai, lalu simpan ke Google Sheets.</p>
+        </div>
+        <div class="section-actions">
+          <button type="button" id="resetKeyFormBtn" class="btn btn--ghost btn--sm">Reset Form</button>
+        </div>
+      </div>
+
+      <form id="kunciForm" novalidate>
+        <!-- Metadata Ujian -->
+        <div class="card">
+          <div class="card-head">
+            <h3>Informasi Ujian</h3>
+            <span id="draftStatusBadge" class="badge badge--neutral">Draf otomatis</span>
+          </div>
+
+          <div class="form-grid">
+            <div class="field field--wide">
+              <label for="namaUjian">Nama Ujian <span class="req">*</span></label>
+              <input
+                type="text"
+                id="namaUjian"
+                placeholder="Contoh: Ulangan Harian 1 - Matematika"
+                required
+              />
+            </div>
+
+            <div class="field">
+              <label for="kelasUjian">Kelas <span class="req">*</span></label>
+              <input
+                type="text"
+                id="kelasUjian"
+                placeholder="Contoh: 5A / VII-B"
+                required
+              />
+            </div>
+
+            <div class="field">
+              <label for="bobotPg">Bobot PG (%)</label>
+              <input type="number" id="bobotPg" min="0" max="100" step="1" value="70" />
+            </div>
+
+            <div class="field">
+              <label for="bobotEsai">Bobot Esai (%)</label>
+              <input type="number" id="bobotEsai" min="0" max="100" step="1" value="30" />
+            </div>
+          </div>
+
+          <div class="meta-bar">
+            <span id="bobotSummary" class="badge badge--success">Total Bobot: 100%</span>
+            <label class="toggle-inline">
+              <input type="checkbox" id="autoBalanceBobot" checked />
+              <span>Seimbangkan otomatis ke 100%</span>
+            </label>
+          </div>
+        </div>
+
+        <!-- Grid 25 PG -->
+        <div class="card">
+          <div class="card-head">
+            <div>
+              <h3>Kunci Pilihan Ganda (No. 1–25)</h3>
+              <p class="muted small">Ketuk huruf A–E untuk memilih jawaban benar.</p>
+            </div>
+            <span id="pgProgressBadge" class="badge badge--neutral">0 / 25 terisi</span>
+          </div>
+
+          <div id="pgKeyGrid" class="pg-key-grid" role="group" aria-label="Grid kunci jawaban pilihan ganda">
+            <!-- Populated by JS -->
+          </div>
+        </div>
+
+        <!-- Form 5 Esai -->
+        <div class="card">
+          <div class="card-head">
+            <div>
+              <h3>Kunci &amp; Poin Esai (No. 26–30)</h3>
+              <p class="muted small">Isi kata kunci atau poin penting jawaban benar untuk acuan AI.</p>
+            </div>
+            <span id="esaiTotalBadge" class="badge badge--success">Total Poin: 100</span>
+          </div>
+
+          <div id="esaiKeyList" class="esai-key-list">
+            <!-- Populated by JS -->
+          </div>
+        </div>
+
+        <!-- Sticky Submit Bar -->
+        <div class="action-bar">
+          <div class="action-bar-info">
+            <span id="kunciReadyText">Lengkapi nama ujian, kelas, dan kunci PG.</span>
+          </div>
+          <button type="submit" id="saveKeyBtn" class="btn btn--primary btn--lg">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M19 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11l5 5v11a2 2 0 0 1-2 2z" />
+              <polyline points="17 21 17 13 7 13 7 21" />
+              <polyline points="7 3 7 8 15 8" />
+            </svg>
+            <span>Simpan Kunci ke Sheets</span>
+          </button>
+        </div>
+      </form>
+    </section>
+
+    <!-- ==================== TAB 2: SCAN UJIAN ==================== -->
+    <section id="tab-scan" class="tab-panel" aria-labelledby="heading-scan">
+      <div class="section-head">
+        <div>
+          <h2 id="heading-scan">Scan &amp; Periksa Jawaban</h2>
+          <p class="muted">Foto atau upload semua halaman lembar jawaban siswa, lalu biarkan AI menilai sekaligus.</p>
+        </div>
+      </div>
+
+      <!-- Step 1: Pilih Ujian & Upload Foto -->
+      <div id="scanSetupView">
+        <div class="card">
+          <div class="card-head">
+            <h3>1. Pilih Ujian &amp; Nama Siswa</h3>
+            <button type="button" id="refreshExamsBtn" class="btn btn--ghost btn--sm">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                <polyline points="23 4 23 10 17 10" />
+                <path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10" />
+              </svg>
+              <span>Muat Ulang</span>
+            </button>
+          </div>
+
+          <div class="form-grid">
+            <div class="field field--wide">
+              <label for="selectExam">Ujian Tersimpan <span class="req">*</span></label>
+              <select id="selectExam">
+                <option value="">-- Memuat daftar ujian... --</option>
+              </select>
+              <div id="selectedExamInfo" class="exam-info hidden"></div>
+            </div>
+
+            <div class="field field--wide">
+              <label for="scanStudentName">Nama Siswa <span class="opt">(opsional)</span></label>
+              <input
+                type="text"
+                id="scanStudentName"
+                placeholder="Kosongkan agar terbaca otomatis dari foto lembar jawaban"
+              />
+            </div>
+          </div>
+        </div>
+
+        <div class="card">
+          <div class="card-head">
+            <div>
+              <h3>2. Foto Kertas Jawaban</h3>
+              <p class="muted small">Format didukung: JPG, PNG, WEBP, HEIC. Pastikan foto terang &amp; rata — bisa tambah banyak foto sekaligus.</p>
+            </div>
+            <span id="photoCountBadge" class="badge badge--neutral">0 foto</span>
+          </div>
+
+          <!-- Hidden File Inputs -->
+          <input
+            type="file"
+            id="cameraInput"
+            accept="image/*,.jpg,.jpeg,.png,.webp,.heic,.heif"
+            capture="environment"
+            class="sr-only"
+          />
+          <input
+            type="file"
+            id="galleryInput"
+            accept="image/*,.jpg,.jpeg,.png,.webp,.heic,.heif"
+            multiple
+            class="sr-only"
+          />
+
+          <div class="upload-actions">
+            <button type="button" id="capturePhotoBtn" class="btn-upload-hero">
+              <span class="upload-icon-circle" aria-hidden="true">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                  <path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z" />
+                  <circle cx="12" cy="13" r="4" />
+                </svg>
+              </span>
+              <strong>Ambil Foto / Upload Kertas Jawaban</strong>
+              <span class="muted small">Ketuk untuk membuka kamera HP (bisa tambah banyak halaman sesuai kebutuhan)</span>
+            </button>
+
+            <button type="button" id="pickGalleryBtn" class="btn btn--secondary btn--full">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                <rect x="3" y="3" width="18" height="18" rx="2" ry="2" />
+                <circle cx="8.5" cy="8.5" r="1.5" />
+                <polyline points="21 15 16 10 5 21" />
+              </svg>
+              <span>Pilih dari Galeri / File Komputer</span>
+            </button>
+          </div>
+
+          <!-- Thumbnails -->
+          <div id="photoPreviewGrid" class="photo-preview-grid hidden"></div>
+
+          <div class="analyze-wrap">
+            <button type="button" id="analyzeBtn" class="btn btn--primary btn--xl btn--full" disabled>
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                <path d="M12 2L14.5 9.5L22 12L14.5 14.5L12 22L9.5 14.5L2 12L9.5 9.5L12 2Z" />
+              </svg>
+              <span>Periksa dengan AI</span>
+            </button>
+          </div>
+        </div>
+      </div>
+
+      <!-- Loading State -->
+      <div id="scanLoadingView" class="card loading-card hidden" role="status" aria-live="polite">
+        <div class="spinner spinner--lg" aria-hidden="true"></div>
+        <h3 id="loadingTitle">Memeriksa Lembar Jawaban...</h3>
+        <p id="loadingSubtitle" class="muted">Gemini Vision sedang membaca jawaban PG dan menilai soal esai.</p>
+      </div>
+
+      <!-- Step 2: Halaman Verifikasi (Human-in-the-Loop) -->
+      <div id="verificationView" class="hidden">
+        <div class="verify-top-bar">
+          <button type="button" id="backToScanBtn" class="btn btn--ghost btn--sm">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+              <line x1="19" y1="12" x2="5" y2="12" />
+              <polyline points="12 19 5 12 12 5" />
+            </svg>
+            <span>Scan Ulang</span>
+          </button>
+          <span class="badge badge--info">Mode Verifikasi Guru</span>
+        </div>
+
+        <!-- Score Hero Card -->
+        <div class="card score-hero">
+          <div class="score-hero-main">
+            <div class="score-hero-left">
+              <label for="verifyStudentName" class="score-label">Nama Siswa</label>
+              <input type="text" id="verifyStudentName" class="verify-name-input" placeholder="Masukkan nama siswa" />
+              <p id="verifyExamMeta" class="muted small"></p>
+            </div>
+            <div class="score-circle" id="finalScoreCircle">
+              <span class="score-circle-label">Nilai Akhir</span>
+              <strong id="finalScoreValue">0</strong>
+            </div>
+          </div>
+
+          <div class="score-breakdown">
+            <div class="breakdown-item">
+              <span class="breakdown-label">Skor PG (<span id="verifyBobotPg">70</span>%)</span>
+              <strong id="verifyPgSummary">0 / 25</strong>
+              <span id="verifyPgWeighted" class="muted small">Kontribusi: 0.0</span>
+            </div>
+            <div class="breakdown-divider" aria-hidden="true"></div>
+            <div class="breakdown-item">
+              <span class="breakdown-label">Skor Esai (<span id="verifyBobotEsai">30</span>%)</span>
+              <strong id="verifyEsaiSummary">0 / 100</strong>
+              <span id="verifyEsaiWeighted" class="muted small">Kontribusi: 0.0</span>
+            </div>
+          </div>
+
+          <div id="verifyPhotosBar" class="verify-photos-bar hidden">
+            <span class="muted small">Lihat foto lembar jawaban:</span>
+            <div id="verifyPhotoChips" class="chip-row"></div>
+          </div>
+        </div>
+
+        <!-- Hasil PG -->
+        <div class="card">
+          <div class="card-head">
+            <div>
+              <h3>Hasil Pilihan Ganda (No. 1–25)</h3>
+              <p class="muted small">Ketuk nomor soal jika AI salah membaca huruf jawaban siswa.</p>
+            </div>
+            <div class="pg-stat-chips">
+              <span id="pgBenarChip" class="badge badge--success">0 Benar</span>
+              <span id="pgSalahChip" class="badge badge--danger">0 Salah</span>
+            </div>
+          </div>
+
+          <div id="verifyPgGrid" class="verify-pg-grid">
+            <!-- Populated by JS -->
+          </div>
+        </div>
+
+        <!-- Hasil Esai -->
+        <div class="card">
+          <div class="card-head">
+            <div>
+              <h3>Verifikasi Soal Esai (No. 26–30)</h3>
+              <p class="muted small">Periksa alasan AI dan ubah skor secara manual bila diperlukan. Nilai akhir dihitung otomatis.</p>
+            </div>
+          </div>
+
+          <div id="verifyEsaiList" class="verify-esai-list">
+            <!-- Populated by JS -->
+          </div>
+        </div>
+
+        <!-- Sticky Save Bar -->
+        <div class="action-bar">
+          <div class="action-bar-info">
+            <span class="muted small">Nilai Akhir Real-Time</span>
+            <strong id="stickyFinalScore" class="sticky-score">0</strong>
+          </div>
+          <button type="button" id="saveScoreBtn" class="btn btn--primary btn--lg">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M22 11.08V12a10 10 0 1 1-5.93-9.14" />
+              <polyline points="22 4 12 14.01 9 11.01" />
+            </svg>
+            <span>Simpan Nilai ke Rekap</span>
+          </button>
+        </div>
+      </div>
+    </section>
+
+    <!-- ==================== TAB 3: REKAP NILAI ==================== -->
+    <section id="tab-rekap" class="tab-panel" aria-labelledby="heading-rekap">
+      <div class="section-head">
+        <div>
+          <h2 id="heading-rekap">Rekap Nilai Siswa</h2>
+          <p class="muted">Daftar seluruh hasil pemeriksaan yang tersimpan di Google Sheets.</p>
+        </div>
+        <div class="section-actions">
+          <button type="button" id="refreshRekapBtn" class="btn btn--secondary btn--sm">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+              <polyline points="23 4 23 10 17 10" />
+              <path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10" />
+            </svg>
+            <span>Muat Ulang</span>
+          </button>
+          <button type="button" id="exportCsvBtn" class="btn btn--primary btn--sm" disabled>
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" />
+              <polyline points="7 10 12 15 17 10" />
+              <line x1="12" y1="15" x2="12" y2="3" />
+            </svg>
+            <span>Export CSV</span>
+          </button>
+        </div>
+      </div>
+
+      <!-- Summary Metrics -->
+      <div class="stats-grid">
+        <div class="stat-card">
+          <span class="stat-label">Total Siswa</span>
+          <strong id="statTotal" class="stat-value">0</strong>
+        </div>
+        <div class="stat-card">
+          <span class="stat-label">Rata-rata</span>
+          <strong id="statAvg" class="stat-value">-</strong>
+        </div>
+        <div class="stat-card">
+          <span class="stat-label">Tertinggi</span>
+          <strong id="statMax" class="stat-value stat-value--good">-</strong>
+        </div>
+        <div class="stat-card">
+          <span class="stat-label">Terendah</span>
+          <strong id="statMin" class="stat-value">-</strong>
+        </div>
+      </div>
+
+      <!-- Filters -->
+      <div class="card filter-card">
+        <div class="filter-grid">
+          <div class="field">
+            <label for="rekapSearch" class="sr-only">Cari nama siswa</label>
+            <input type="search" id="rekapSearch" placeholder="Cari nama siswa..." />
+          </div>
+          <div class="field">
+            <label for="rekapFilterKelas" class="sr-only">Filter kelas</label>
+            <select id="rekapFilterKelas">
+              <option value="">Semua Kelas</option>
+            </select>
+          </div>
+          <div class="field">
+            <label for="rekapFilterUjian" class="sr-only">Filter ujian</label>
+            <select id="rekapFilterUjian">
+              <option value="">Semua Ujian</option>
+            </select>
+          </div>
+        </div>
+      </div>
+
+      <!-- Data Table -->
+      <div class="card table-card">
+        <div id="rekapLoading" class="empty-state hidden">
+          <div class="spinner" aria-hidden="true"></div>
+          <p class="muted">Mengambil data rekap dari Google Sheets...</p>
+        </div>
+
+        <div id="rekapEmpty" class="empty-state">
+          <div class="empty-icon" aria-hidden="true">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z" />
+              <polyline points="14 2 14 8 20 8" />
+              <line x1="16" y1="13" x2="8" y2="13" />
+              <line x1="16" y1="17" x2="8" y2="17" />
+              <polyline points="10 9 9 9 8 9" />
+            </svg>
+          </div>
+          <strong id="rekapEmptyTitle">Belum ada data rekap</strong>
+          <p id="rekapEmptyDesc" class="muted small">Hasil pemeriksaan yang Anda simpan akan muncul di sini.</p>
+        </div>
+
+        <div id="rekapTableWrap" class="table-wrap hidden">
+          <table class="data-table">
+            <thead>
+              <tr>
+                <th>Nama Siswa</th>
+                <th>Kelas</th>
+                <th>Ujian</th>
+                <th class="num">PG</th>
+                <th class="num">Esai</th>
+                <th class="num">Nilai Akhir</th>
+              </tr>
+            </thead>
+            <tbody id="rekapTableBody"></tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <!-- ==================== MODAL: PENGATURAN ==================== -->
+  <div id="settingsModal" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="settingsTitle">
+    <div class="modal-backdrop" data-close="settingsModal"></div>
+    <div class="modal-dialog">
+      <div class="modal-header">
+        <div>
+          <h3 id="settingsTitle">Pengaturan Aplikasi</h3>
+          <p class="muted small">Disimpan secara lokal di browser perangkat ini.</p>
+        </div>
+        <button type="button" class="icon-btn" data-close="settingsModal" aria-label="Tutup">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <line x1="18" y1="6" x2="6" y2="18" />
+            <line x1="6" y1="6" x2="18" y2="18" />
+          </svg>
+        </button>
+      </div>
+
+      <form id="settingsForm" class="modal-body">
+        <div class="field">
+          <label for="gasUrlInput">Google Apps Script Web App URL</label>
+          <input
+            type="url"
+            id="gasUrlInput"
+            placeholder="https://script.google.com/macros/s/.../exec"
+            autocomplete="off"
+          />
+          <span class="field-hint">URL hasil deploy Web App dari Google Sheets (akses: Anyone).</span>
+        </div>
+
+        <div class="field">
+          <label for="geminiKeyInput">Gemini API Key</label>
+          <div class="input-with-btn">
+            <input
+              type="password"
+              id="geminiKeyInput"
+              placeholder="AIza..."
+              autocomplete="off"
+            />
+            <button type="button" id="toggleApiKeyBtn" class="btn btn--secondary btn--sm" aria-label="Tampilkan atau sembunyikan API Key">
+              Lihat
+            </button>
+          </div>
+          <span class="field-hint">Dapatkan gratis di Google AI Studio. Kunci hanya disimpan di browser Anda.</span>
+        </div>
+
+        <div class="field">
+          <label for="geminiModelInput">Model Gemini Vision</label>
+          <select id="geminiModelInput">
+            <option value="gemini-3.5-flash-lite">gemini-3.5-flash-lite (Direkomendasikan)</option>
+            <option value="gemini-flash-latest">gemini-flash-latest</option>
+          </select>
+        </div>
+
+        <div class="helper-box">
+          <strong>Butuh kode Google Apps Script?</strong>
+          <p class="muted small">Salin kode siap pakai untuk Google Sheets langsung dari aplikasi.</p>
+          <button type="button" id="openScriptGuideBtn" class="btn btn--secondary btn--sm">
+            Lihat &amp; Salin Kode Apps Script
+          </button>
+        </div>
+
+        <div id="testConnResult" class="test-result hidden"></div>
+
+        <div class="modal-footer">
+          <button type="button" id="testConnBtn" class="btn btn--ghost">Tes Koneksi</button>
+          <div class="modal-footer-right">
+            <button type="button" class="btn btn--secondary" data-close="settingsModal">Batal</button>
+            <button type="submit" class="btn btn--primary">Simpan Pengaturan</button>
+          </div>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- ==================== MODAL: KODE APPS SCRIPT ==================== -->
+  <div id="scriptModal" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="scriptTitle">
+    <div class="modal-backdrop" data-close="scriptModal"></div>
+    <div class="modal-dialog modal-dialog--lg">
+      <div class="modal-header">
+        <div>
+          <h3 id="scriptTitle">Kode Google Apps Script (Code.gs)</h3>
+          <p class="muted small">Tempel di Extensions → Apps Script pada Google Sheets baru, lalu Deploy sebagai Web App.</p>
+        </div>
+        <button type="button" class="icon-btn" data-close="scriptModal" aria-label="Tutup">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <line x1="18" y1="6" x2="6" y2="18" />
+            <line x1="6" y1="6" x2="18" y2="18" />
+          </svg>
+        </button>
+      </div>
+      <div class="modal-body">
+        <ol class="setup-steps">
+          <li>Buat Google Spreadsheet baru di Google Drive.</li>
+          <li>Klik menu <strong>Extensions</strong> → <strong>Apps Script</strong>.</li>
+          <li>Hapus isi default, lalu tempel kode di bawah ini dan klik <strong>Save</strong>.</li>
+          <li>Klik <strong>Deploy</strong> → <strong>New deployment</strong> → pilih <strong>Web app</strong>.</li>
+          <li>Atur <em>Execute as</em>: <strong>Me</strong>, dan <em>Who has access</em>: <strong>Anyone</strong>.</li>
+          <li>Salin Web App URL dan tempel di menu <strong>Pengaturan</strong> KoreksiCepat.</li>
+        </ol>
+        <div class="code-box-head">
+          <span>Code.gs</span>
+          <button type="button" id="copyGasCodeBtn" class="btn btn--primary btn--sm">Salin Kode</button>
+        </div>
+        <pre class="code-box"><code id="gasCodePreview"></code></pre>
+      </div>
+    </div>
+  </div>
+
+  <!-- ==================== MODAL: KOREKSI MANUAL PG ==================== -->
+  <div id="pgOverrideModal" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="pgOverrideTitle">
+    <div class="modal-backdrop" data-close="pgOverrideModal"></div>
+    <div class="modal-dialog modal-dialog--sm">
+      <div class="modal-header">
+        <div>
+          <h3 id="pgOverrideTitle">Koreksi Bacaan Soal #1</h3>
+          <p id="pgOverrideSubtitle" class="muted small">Kunci: A</p>
+        </div>
+        <button type="button" class="icon-btn" data-close="pgOverrideModal" aria-label="Tutup">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <line x1="18" y1="6" x2="6" y2="18" />
+            <line x1="6" y1="6" x2="18" y2="18" />
+          </svg>
+        </button>
+      </div>
+      <div class="modal-body">
+        <p class="muted small">Pilih jawaban siswa yang benar-benar tertulis di kertas:</p>
+        <div id="pgOverrideOptions" class="override-options"></div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ==================== MODAL: LIGHTBOX FOTO ==================== -->
+  <div id="lightboxModal" class="modal hidden" role="dialog" aria-modal="true" aria-label="Pratinjau Foto">
+    <div class="modal-backdrop" data-close="lightboxModal"></div>
+    <div class="lightbox-dialog">
+      <button type="button" class="lightbox-close" data-close="lightboxModal" aria-label="Tutup Pratinjau">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+          <line x1="18" y1="6" x2="6" y2="18" />
+          <line x1="6" y1="6" x2="18" y2="18" />
+        </svg>
+      </button>
+      <img id="lightboxImg" src="" alt="Pratinjau lembar jawaban" />
+      <p id="lightboxCaption" class="lightbox-caption"></p>
+    </div>
+  </div>
+
+  <!-- Toast Container -->
+  <div id="toastContainer" class="toast-container" aria-live="polite" aria-atomic="true"></div>
+
+  <script src="app.js"></script>
+</body>
+</html>
+
